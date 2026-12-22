@@ -1,52 +1,47 @@
-const MARINE_BASE = 'https://marine-api.open-meteo.com/v1/marine';
-const WEATHER_BASE = 'https://api.open-meteo.com/v1/forecast';
-
-export function directionLabel(degrees) {
-  if (degrees == null || degrees === '' || !Number.isFinite(Number(degrees))) return '—';
-  return ['N','NE','E','SE','S','SW','W','NW'][Math.round((((Number(degrees) % 360) + 360) % 360) / 45) % 8];
+import {fetchSpotForecast,nearestForecastRow,directionLabel,formatHeight} from './forecast.js';
+import {camerasNearSpot,fetchNearbySocibSnapshots} from './cameras.js';
+const KEY='isla.mallorca.spots.v1',PROFILE='isla.mallorca.profile.v1';
+const defaults=[
+{id:'demo-son-serra',name:'Son Serra de Marina',notes:'North-east · open beach',lat:39.7372,lon:3.2208,favourite:true},
+{id:'demo-cala-mesquida',name:'Cala Mesquida',notes:'North-east · exposed bay',lat:39.7424,lon:3.4348,favourite:false},
+{id:'demo-sa-rapita',name:'Sa Ràpita',notes:'South · open coast',lat:39.3634,lon:2.9552,favourite:false}];
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let spots;try{const x=JSON.parse(localStorage.getItem(KEY));spots=Array.isArray(x)?x:defaults}catch{spots=defaults}
+let selected=null,filter='all',editing=null,picking=false,map,markers=[],cache=new Map();
+const save=()=>localStorage.setItem(KEY,JSON.stringify(spots));
+function date(){ $('#local-date').textContent=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'2-digit',month:'short'}).format(new Date()).toUpperCase()}
+function initMap(){
+ map=L.map('map',{zoomControl:false}).setView([39.65,2.95],9);
+ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+ L.control.zoom({position:'bottomright'}).addTo(map);
+ map.on('click',e=>{if(!picking)return;$('#spot-lat').value=e.latlng.lat.toFixed(5);$('#spot-lon').value=e.latlng.lng.toFixed(5);picking=false;$('#map-hint').classList.add('hidden');map.getContainer().style.cursor='';$('#spot-dialog').showModal()});
+ drawMarkers();
 }
-
-export function formatHeight(value) {
-  return value != null && value !== '' && Number.isFinite(Number(value)) ? `${Number(value).toFixed(1)} m` : '—';
+function drawMarkers(){if(!map)return;markers.forEach(m=>m.remove());markers=[];spots.forEach(s=>{const m=L.marker([s.lat,s.lon]).addTo(map).bindTooltip(esc(s.name));m.on('click',()=>select(s.id));markers.push(m)})}
+function drawList(){
+ const q=$('#spot-search').value.toLowerCase().trim(),items=spots.filter(s=>(filter==='all'||s.favourite)&&`${s.name} ${s.notes||''}`.toLowerCase().includes(q));
+ $('#spot-list').innerHTML=items.length?items.map(s=>`<button class="spot-item ${s.id===selected?'selected':''}" data-id="${esc(s.id)}"><span class="spot-thumb">${esc(s.name.split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase())}</span><span class="spot-meta"><strong>${esc(s.name)}</strong><small>${esc(s.notes||'Mallorca · custom spot')}</small></span><span class="spot-fav ${s.favourite?'on':''}">${s.favourite?'✳':'·'}</span><span class="spot-arrow">↗</span></button>`).join(''):`<div class="list-empty">No spots match your search.</div>`;
+ $('#spot-list').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>select(b.dataset.id));
+ $('#spot-count').textContent=String(spots.length).padStart(2,'0');$('#spot-count-small').textContent=`(${spots.length})`;
 }
-
-export function buildForecastUrls({lat, lon}) {
-  const coords = `latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}`;
-  const marine = `${MARINE_BASE}?${coords}&hourly=wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction,swell_wave_period&forecast_days=5&timezone=auto`;
-  const weather = `${WEATHER_BASE}?${coords}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&forecast_days=5&timezone=auto&wind_speed_unit=kmh`;
-  return {marine, weather};
+function select(id){selected=id;const s=spots.find(x=>x.id===id);drawList();drawMarkers();if(!s)return;map.flyTo([s.lat,s.lon],Math.max(map.getZoom(),11),{duration:.5});detail(s)}
+function empty(){ $('#detail-section').innerHTML=`<div class="detail-empty"><span class="empty-icon">↗</span><p class="eyebrow">PICK YOUR PLAYGROUND</p><h2>Your next session<br><em>starts here.</em></h2><p>Add a surf spot or select one on the map to see its forecast, wind and nearby cameras.</p><button class="primary-button" id="empty-add-btn">＋ ADD YOUR FIRST SPOT</button></div>`;$('#empty-add-btn').onclick=()=>openDialog()}
+function detail(s){
+ $('#detail-section').innerHTML=`<div class="detail-heading"><div><p class="eyebrow">SPOT INTELLIGENCE / ${s.lat.toFixed(4)}° N · ${s.lon.toFixed(4)}° E</p><h2>${esc(s.name)} <button id="favourite-btn" class="detail-fav ${s.favourite?'on':''}">${s.favourite?'✳':'＋'}</button></h2><p class="detail-notes">${esc(s.notes||'Your personal surf spot')}</p></div><div class="detail-actions"><a class="text-link" target="_blank" rel="noreferrer" href="https://www.windy.com/${s.lat.toFixed(3)}/${s.lon.toFixed(3)}?${s.lat.toFixed(3)},${s.lon.toFixed(3)},11">OPEN IN WINDY ↗</a><button id="edit-spot-btn" class="subtle-button">EDIT</button><button id="delete-spot-btn" class="subtle-button danger">REMOVE</button></div></div><div class="forecast-state" id="forecast-state"><span class="loading-pulse"></span> FETCHING THE LATEST MARINE CONDITIONS…</div><div class="forecast-grid" id="forecast-grid"></div><div class="lower-grid"><section class="forecast-chart-card"><div class="card-head"><div><p class="eyebrow">NEXT 24 HOURS</p><h3>Wave outlook</h3></div><span class="unit-tag">SIGNIFICANT WAVE HEIGHT</span></div><div id="wave-chart" class="wave-chart"></div><div class="chart-legend"><span><i></i> WAVE HEIGHT</span><span>HOURLY · LOCAL TIME</span></div></section><section class="camera-card"><div class="card-head"><div><p class="eyebrow">EYES ON THE COAST</p><h3>Nearby cameras</h3></div><span class="camera-symbol">◉</span></div><div id="camera-list" class="camera-list"></div><p class="camera-disclaimer">Camera availability depends on the original publisher.</p></section></div><p class="data-note">Forecast source: Open-Meteo Marine + Weather APIs · Models are not spot-specific surf ratings. Verify local conditions, currents and hazards before entering the water.</p>`;
+ $('#favourite-btn').onclick=()=>{s.favourite=!s.favourite;save();detail(s);drawList()};
+ $('#edit-spot-btn').onclick=()=>openDialog(s);
+ $('#delete-spot-btn').onclick=()=>{if(confirm(`Remove ${s.name} from your atlas?`)){spots=spots.filter(x=>x.id!==s.id);cache.delete(s.id);selected=null;save();drawList();drawMarkers();empty()}};
+ $('#camera-list').innerHTML=camerasNearSpot(s).map(c=>`<a class="camera-link" href="${c.url}" target="_blank" rel="noreferrer"><span class="camera-play">▷</span><span><strong>${esc(c.name)}</strong><small>${esc(c.area)} · ${esc(c.type)}</small><em>${esc(c.note)}</em></span><b>↗</b></a>`).join('');
+ snapshots(s);forecast(s);
 }
-
-export async function fetchSpotForecast(spot, fetcher = fetch) {
-  const urls = buildForecastUrls(spot);
-  const [marineResponse, weatherResponse] = await Promise.all([fetcher(urls.marine), fetcher(urls.weather)]);
-  if (!marineResponse.ok) throw new Error(`Marine forecast unavailable (${marineResponse.status})`);
-  if (!weatherResponse.ok) throw new Error(`Wind forecast unavailable (${weatherResponse.status})`);
-  const [marine, weather] = await Promise.all([marineResponse.json(), weatherResponse.json()]);
-  const times = marine.hourly?.time ?? [];
-  const windTimes = weather.hourly?.time ?? [];
-  const windIndex = new Map(windTimes.map((time, index) => [time, index]));
-  const now = Date.now();
-  const rows = times.map((time, index) => {
-    const wi = windIndex.get(time);
-    return {
-      time,
-      waveHeight: marine.hourly.wave_height?.[index] ?? null,
-      waveDirection: marine.hourly.wave_direction?.[index] ?? null,
-      wavePeriod: marine.hourly.wave_period?.[index] ?? null,
-      swellHeight: marine.hourly.swell_wave_height?.[index] ?? null,
-      swellDirection: marine.hourly.swell_wave_direction?.[index] ?? null,
-      swellPeriod: marine.hourly.swell_wave_period?.[index] ?? null,
-      windSpeed: wi == null ? null : weather.hourly.wind_speed_10m?.[wi] ?? null,
-      windDirection: wi == null ? null : weather.hourly.wind_direction_10m?.[wi] ?? null,
-      windGust: wi == null ? null : weather.hourly.wind_gusts_10m?.[wi] ?? null,
-      timestamp: new Date(time).getTime()
-    };
-  }).filter(row => Number.isFinite(row.timestamp) && row.timestamp >= now - 60 * 60 * 1000);
-  return {rows, timezone: marine.timezone || weather.timezone || 'Europe/Madrid', fetchedAt: new Date().toISOString(), source: 'Open-Meteo'};
-}
-
-export function nearestForecastRow(rows, timestamp = Date.now()) {
-  if (!rows?.length) return null;
-  return rows.reduce((best, row) => Math.abs(row.timestamp - timestamp) < Math.abs(best.timestamp - timestamp) ? row : best, rows[0]);
-}
+async function snapshots(s){try{const items=await fetchNearbySocibSnapshots(s);if(selected!==s.id||!items.length)return;const html=items.map(x=>`<a class="socib-preview" href="${x.sourceUrl}" target="_blank" rel="noreferrer"><img src="${esc(x.image)}" alt="${esc(x.name)}" loading="lazy"><span><strong>${esc(x.name)}</strong><small>${esc(x.beach)} · ${x.distance.toFixed(1)} km · SOCIB</small></span><b>↗</b></a>`).join('');$('#camera-list').insertAdjacentHTML('afterbegin',`<div class="socib-previews"><p class="eyebrow">LATEST BEACH SNAPSHOTS · SOCIB</p>${html}</div>`)}catch(e){console.info('SOCIB snapshots unavailable',e)}}
+async function forecast(s){const state=$('#forecast-state');try{let f=cache.get(s.id);if(!f||Date.now()-Date.parse(f.fetchedAt)>900000){f=await fetchSpotForecast(s);cache.set(s.id,f)}if(selected!==s.id)return;const r=nearestForecastRow(f.rows);if(!r){state.textContent='NO FORECAST DATA FOR THIS COORDINATE';return}state.innerHTML='<span class="live-dot"></span> LATEST AVAILABLE MODEL DATA';const metrics=[['WAVE HEIGHT',formatHeight(r.waveHeight),`Period ${r.wavePeriod??'—'} s`],['SWELL',formatHeight(r.swellHeight),`${directionLabel(r.swellDirection)} · ${r.swellPeriod??'—'} s`],['WIND',r.windSpeed==null?'—':Math.round(r.windSpeed)+' km/h',`${directionLabel(r.windDirection)} · gust ${r.windGust??'—'}`],['WAVE DIRECTION',directionLabel(r.waveDirection),'Combined wave direction']];$('#forecast-grid').innerHTML=metrics.map(m=>`<div class="metric-card"><div class="metric-top"><span>${m[0]}</span></div><strong>${m[1]}</strong><small>${m[2]}</small></div>`).join('');chart(f.rows)}catch(e){if(selected!==s.id)return;state.innerHTML=`<span class="error-mark">!</span> FORECAST COULDN'T LOAD · ${esc(e.message)} <button id="retry-forecast">RETRY</button>`;$('#retry-forecast').onclick=()=>{cache.delete(s.id);forecast(s)}}}
+function chart(rows){const a=rows.filter(x=>x.timestamp<=Date.now()+86400000).slice(0,24);if(!a.length)return;const v=a.map(x=>Number(x.waveHeight)||0),max=Math.max(1,...v)*1.15,w=700,h=160,p=12,step=(w-p*2)/Math.max(1,v.length-1),pts=v.map((n,i)=>`${p+i*step},${h-p-n/max*(h-p*2)}`).join(' ');$('#wave-chart').innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Wave height forecast"><line x1="0" y1="53" x2="700" y2="53" class="chart-gridline"/><line x1="0" y1="106" x2="700" y2="106" class="chart-gridline"/><polyline points="${pts}" class="chart-line"/>${a.filter((_,i)=>i%Math.max(1,Math.floor(a.length/6))===0).map(x=>`<text x="${p+a.indexOf(x)*step}" y="158" class="chart-label">${new Date(x.timestamp).toLocaleTimeString([],{hour:'2-digit'})}</text>`).join('')}</svg>`}
+function openDialog(s=null){editing=s?.id||null;$('#modal-title').textContent=s?'Edit spot':'Add a spot';$('#spot-name').value=s?.name||'';$('#spot-notes').value=s?.notes||'';$('#spot-lat').value=s?.lat??'';$('#spot-lon').value=s?.lon??'';$('#form-error').textContent='';$('#spot-dialog').showModal()}
+function pick(){picking=true;$('#spot-dialog').close();$('#map-hint').classList.remove('hidden');map.getContainer().style.cursor='crosshair'}
+function saveSpot(e){e.preventDefault();const name=$('#spot-name').value.trim(),notes=$('#spot-notes').value.trim(),lat=Number($('#spot-lat').value),lon=Number($('#spot-lon').value);if(!name||!Number.isFinite(lat)||!Number.isFinite(lon)||lat<38.5||lat>40.2||lon<2||lon>4.6){$('#form-error').textContent='Enter a name and valid Mallorca / Balearic coordinates.';return}if(editing){const s=spots.find(x=>x.id===editing);Object.assign(s,{name,notes,lat,lon});cache.delete(s.id)}else{const s={id:crypto.randomUUID?.()||String(Date.now()),name,notes,lat,lon,favourite:false};spots.unshift(s);selected=s.id}save();$('#spot-dialog').close();drawList();drawMarkers();if(selected)select(selected);else empty()}
+$('#add-spot-btn').onclick=()=>openDialog();$('#empty-add-btn').onclick=()=>openDialog();$('#map-add-btn').onclick=pick;$('#pick-on-map').onclick=pick;$('#cancel-map-pick').onclick=()=>{picking=false;$('#map-hint').classList.add('hidden');map.getContainer().style.cursor=''};$('#close-dialog').onclick=()=>$('#spot-dialog').close();$('#spot-form').onsubmit=saveSpot;$('#spot-search').oninput=drawList;
+document.querySelectorAll('.filter').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;document.querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));drawList()});
+$('#profile-btn').onclick=()=>{$('#display-name').value=localStorage.getItem(PROFILE)||'';$('#profile-dialog').showModal()};$('#close-profile').onclick=()=>$('#profile-dialog').close();$('#save-profile').onclick=()=>{localStorage.setItem(PROFILE,$('#display-name').value.trim());$('#profile-btn').textContent=($('#display-name').value.trim()||'MY ISLAND')+' ↗'};
+$('#locate-btn').onclick=()=>{if(!navigator.geolocation)return alert('Geolocation is not supported.');navigator.geolocation.getCurrentPosition(p=>map.flyTo([p.coords.latitude,p.coords.longitude],12),()=>alert('Location permission was not granted.'))};
+date();initMap();drawList();empty();
