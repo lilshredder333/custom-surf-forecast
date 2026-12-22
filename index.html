@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#071b22" />
+  <meta name="description" content="A personal surf forecast dashboard for Mallorca. Save your spots, check swell, wind and webcams." />
+  <title>ISLA — Mallorca surf atlas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <link rel="stylesheet" href="./src/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#top" aria-label="Isla home"><span class="brand-mark">I</span><span>ISLA<span class="brand-dot">.</span></span></a>
+      <div class="topbar-center"><span class="live-dot"></span><span>THE MALLORCA SURF ATLAS</span><span class="topbar-divider">/</span><span id="local-date">LOCAL CONDITIONS</span></div>
+      <div class="topbar-actions"><button class="icon-button" id="locate-btn" title="Find my location" aria-label="Find my location">◎</button><button class="profile-chip" id="profile-btn" title="Local profile settings">MY ISLAND <span>↗</span></button></div>
+    </header>
+    <main id="top">
+      <section class="hero-row">
+        <div><p class="eyebrow">YOUR COAST. YOUR CALL.</p><h1>Find your <em>window.</em></h1><p class="hero-copy">A personal field guide to the breaks around Mallorca.</p></div>
+        <div class="hero-stats"><div><span class="stat-label">SAVED SPOTS</span><strong id="spot-count">00</strong></div><div><span class="stat-label">ISLAND</span><strong>MALLORCA <span class="stat-sun">✳</span></strong></div></div>
+      </section>
+      <section class="workspace">
+        <aside class="sidebar">
+          <div class="section-heading"><div><p class="eyebrow">YOUR COLLECTION</p><h2>Surf spots <span id="spot-count-small">(0)</span></h2></div><button class="add-button" id="add-spot-btn" aria-label="Add surf spot">+</button></div>
+          <label class="search-wrap"><span>⌕</span><input id="spot-search" type="search" placeholder="Find a spot..." autocomplete="off"></label>
+          <div class="filter-row"><button class="filter active" data-filter="all">ALL</button><button class="filter" data-filter="favourite">FAVOURITES</button></div>
+          <div id="spot-list" class="spot-list"></div>
+          <div class="sidebar-foot"><span class="tiny-wave">〰</span><span>MADE FOR THE IN-BETWEEN SWELLS</span></div>
+        </aside>
+        <section class="map-panel" aria-label="Map of Mallorca surf spots">
+          <div class="map-topline"><div><span class="map-kicker">BALEARIC ISLANDS</span><h2>Mallorca <span>— 39°42'N 2°37'E</span></h2></div><div class="map-tools"><span class="map-legend"><i></i> YOUR SPOTS</span><button id="map-add-btn" class="map-add">＋ DROP A PIN</button></div></div>
+          <div id="map"></div>
+          <div class="map-bottom"><span>© OpenStreetMap contributors</span><span>SELECT A PIN TO EXPLORE <b>↗</b></span></div>
+          <div id="map-hint" class="map-hint hidden">CLICK THE MAP TO SET YOUR SPOT LOCATION <button id="cancel-map-pick">CANCEL</button></div>
+        </section>
+      </section>
+      <section id="detail-section" class="detail-section">
+        <div class="detail-empty"><span class="empty-icon">↗</span><p class="eyebrow">PICK YOUR PLAYGROUND</p><h2>Your next session<br><em>starts here.</em></h2><p>Add a surf spot or select one on the map to see its forecast, wind and nearby cameras.</p><button class="primary-button" id="empty-add-btn">＋ ADD YOUR FIRST SPOT</button></div>
+      </section>
+      <footer class="footer"><span>ISLA. A LITTLE CLOSER TO THE OCEAN.</span><span>FORECASTS ARE GUIDANCE, NOT A SAFETY ASSESSMENT.</span></footer>
+    </main>
+  </div>
+  <dialog id="spot-dialog" class="modal">
+    <form id="spot-form" method="dialog">
+      <div class="modal-head"><div><p class="eyebrow">BUILD YOUR ATLAS</p><h2 id="modal-title">Add a spot</h2></div><button type="button" class="close-button" id="close-dialog" aria-label="Close">×</button></div>
+      <label class="field-label">SPOT NAME<input id="spot-name" name="name" placeholder="e.g. Cala Major" required maxlength="48" /></label>
+      <label class="field-label">COAST / NOTES<input id="spot-notes" name="notes" placeholder="e.g. South-west · reef · needs NW swell" maxlength="100" /></label>
+      <div class="field-grid"><label class="field-label">LATITUDE<input id="spot-lat" name="lat" type="number" step="any" min="38.5" max="40.2" placeholder="39.56" required /></label><label class="field-label">LONGITUDE<input id="spot-lon" name="lon" type="number" step="any" min="2.0" max="4.6" placeholder="2.62" required /></label></div>
+      <p class="form-hint">Coordinates must be within the Balearic Islands area. You can also use “Drop a pin” on the map.</p>
+      <div class="modal-actions"><button type="button" class="secondary-button" id="pick-on-map">PICK ON MAP ↗</button><button type="submit" class="primary-button">SAVE SPOT <span>→</span></button></div>
+      <p id="form-error" class="form-error" role="alert"></p>
+    </form>
+  </dialog>
+  <dialog id="profile-dialog" class="modal compact-modal">
+    <form method="dialog"><div class="modal-head"><div><p class="eyebrow">LOCAL PROFILE</p><h2>Your island setup</h2></div><button type="button" class="close-button" id="close-profile">×</button></div><p class="profile-note">Your spots and preferences are stored in this browser only. No account or server required.</p><label class="field-label">DISPLAY NAME<input id="display-name" maxlength="24" placeholder="Surfer" /></label><div class="modal-actions"><button class="primary-button" id="save-profile" type="submit">SAVE SETTINGS →</button></div></form>
+  </dialog>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
