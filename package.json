@@ -1,0 +1,8 @@
+{
+  "name": "isla-mallorca-surf-atlas",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A personal surf forecast dashboard for custom Mallorca surf spots.",
+  "scripts": {"test": "node --test", "serve": "python3 -m http.server 4173"}
+}
